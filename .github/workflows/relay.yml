@@ -1,0 +1,88 @@
+name: relay
+
+on:
+  workflow_dispatch:
+    inputs:
+      file_id:
+        description: "Telegram file_id"
+        required: true
+        type: string
+      size:
+        required: true
+        type: string
+      name:
+        required: true
+        type: string
+      caption:
+        required: false
+        type: string
+        default: ""
+      chat_id:
+        required: true
+        type: string
+      crf:
+        description: "CRF تصویر (0 = بدون تبدیل)"
+        required: false
+        type: string
+        default: "28"
+      job_id:
+        required: false
+        type: string
+        default: ""
+
+concurrency:
+  group: relay
+  cancel-in-progress: false
+
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install cryptg kurigram tgcrypto
+          python -m pip install "https://github.com/Amogrotex/NSplusthon/archive/v1.zip" || python -m pip install nsplusthon
+
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          ffmpeg -version | head -n 1
+
+      - name: Relay job
+        working-directory: relay
+        env:
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          INTERNAL_TOKEN: ${{ secrets.INTERNAL_TOKEN }}
+          TG_TOKEN: ${{ secrets.TG_TOKEN }}
+          API_ID: ${{ secrets.API_ID }}
+          API_HASH: ${{ secrets.API_HASH }}
+          PROXY_URL: ${{ secrets.PROXY_URL }}
+          FILE_ID: ${{ inputs.file_id }}
+          SIZE: ${{ inputs.size }}
+          NAME: ${{ inputs.name }}
+          CAPTION: ${{ inputs.caption }}
+          CHAT_ID: ${{ inputs.chat_id }}
+          CRF: ${{ inputs.crf }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: python relay.py
+
+      - name: Report failure to Worker
+        if: failure()
+        env:
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          INTERNAL_TOKEN: ${{ secrets.INTERNAL_TOKEN }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: |
+          curl -s -X POST "$WORKER_URL/internal/job_done" \
+            -H "Authorization: Bearer $INTERNAL_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d "{\"job_id\":\"$JOB_ID\",\"ok\":false,\"msg\":\"ران GitHub با خطا متوقف شد\"}"
